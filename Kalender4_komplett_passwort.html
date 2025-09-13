@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <!-- Definiert die Zeichenkodierung und Responsivität der Webseite -->
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wochenend-Kalender (Responsiv)</title>
+    <!-- Lädt Tailwind CSS für modernes, utility-first Styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lädt Leaflet CSS und JS für OpenStreetMap-Integration -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <style>
+        /* Benutzerdefinierte CSS für spezifische Layouts und Modal */
+        .desktop-calendar td {
+            position: relative; /* Ermöglicht absolute Positionierung der Events */
+            height: 3.5rem; /* Konsistente Zeilenhöhe für Kalenderzellen */
+        }
+        .desktop-calendar .event {
+            position: absolute; /* Positioniert Events absolut innerhalb der Zellen */
+            left: 2px;
+            right: 2px;
+            overflow: hidden; /* Verhindert Überlaufen von Inhalten */
+        }
+        /* Modal-Styling für das Popup-Fenster */
+        #event-modal {
+            display: none; /* Standardmäßig unsichtbar */
+            position: fixed; /* Fixiertes Positionierung für Overlay */
+            z-index: 50; /* Über allen anderen Elementen */
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto; /* Scrollbar bei Bedarf */
+            background-color: rgba(0,0,0,0.4); /* Halbtransparenter Hintergrund */
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-content {
+            background-color: #fefefe;
+            margin: auto;
+            padding: 20px;
+            border: 1px solid #888;
+            width: 80%; /* Breite des Modals */
+            max-width: 500px; /* Maximale Breite für bessere Lesbarkeit */
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        .close {
+            color: #aaa;
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .close:hover,
+        .close:focus {
+            color: black;
+            text-decoration: none;
+        }
+        /* Styling für Leaflet-Karten-Container */
+        #modal-map {
+            width: 100%;
+            height: 200px; /* Feste Höhe für die Karte */
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+        /* Styling für den Google Maps-Link */
+        #modal-google-maps-link a {
+            display: inline-block;
+            background-color: #34d399; /* Grün passend zum Design */
+            color: white;
+            padding: 8px 16px;
+            border-radius: 4px;
+            text-decoration: none;
+            font-weight: 500;
+        }
+        #modal-google-maps-link a:hover {
+            background-color: #2ea67c; /* Dunkleres Grün bei Hover */
+        }
+        /* Styling für das Passwort-Prompt */
+        #password-prompt {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: #f3f4f6; /* Grauer Hintergrund */
+        }
+        #password-prompt .prompt-box {
+            background-color: white;
+            padding: 24px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+            width: 90%;
+            max-width: 400px;
+            text-align: center;
+        }
+        #password-error {
+            color: #dc2626; /* Roter Farbton für Fehlermeldung */
+            margin-top: 8px;
+            display: none;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans text-gray-800">
+    <!-- Passwort-Eingabe-Prompt -->
+    <div id="password-prompt">
+        <div class="prompt-box">
+            <h2 class="text-xl font-bold mb-4">Passwort erforderlich</h2>
+            <input type="password" id="password-input" class="border border-gray-300 rounded px-3 py-2 w-full mb-4" placeholder="Passwort eingeben" aria-label="Passwort eingeben">
+            <button id="password-submit" class="bg-green-400 text-white px-4 py-2 rounded hover:bg-green-500">Bestätigen</button>
+            <p id="password-error" aria-live="polite">Falsches Passwort. Bitte versuchen Sie es erneut.</p>
+        </div>
+    </div>
+
+    <!-- Kalenderinhalt, initial ausgeblendet -->
+    <div id="calendar-content" class="hidden min-h-screen flex items-center justify-center p-4">
+        <!-- Hauptkontainer für zentriertes Layout mit Tailwind-Klassen -->
+        <div class="container max-w-4xl mx-auto bg-white rounded-lg shadow-lg p-6">
+            <!-- Überschrift mit responsiver Schriftgröße -->
+            <h1 class="text-2xl md:text-3xl font-bold text-center text-gray-700 mb-6">Wochenend-Kalender</h1>
+
+            <!-- Desktop-Kalender: Tabellenansicht für größere Bildschirme -->
+            <table class="desktop-calendar w-full border-collapse hidden md:table" aria-label="Wochenend-Kalender Desktop-Ansicht">
+                <thead>
+                    <!-- Tabellenkopf mit Spaltenüberschriften -->
+                    <tr class="bg-gray-200">
+                        <th class="p-3 text-center font-semibold w-24">Uhrzeit</th>
+                        <th class="p-3 text-center font-semibold">Freitag</th>
+                        <th class="p-3 text-center font-semibold">Samstag</th>
+                        <th class="p-3 text-center font-semibold">Sonntag</th>
+                    </tr>
+                </thead>
+                <!-- Tabellenkörper, wird dynamisch mit JavaScript gefüllt -->
+                <tbody id="calendar-body-desktop"></tbody>
+            </table>
+
+            <!-- Mobile-Kalender: Kartenansicht für kleinere Bildschirme -->
+            <div class="mobile-calendar md:hidden" id="calendar-body-mobile"></div>
+        </div>
+
+        <!-- Modal-Fenster für Event-Details -->
+        <div id="event-modal">
+            <div class="modal-content">
+                <span class="close">&times;</span>
+                <h2 id="modal-title" class="text-xl font-bold mb-2"></h2>
+                <p id="modal-time" class="text-sm text-gray-600 mb-2"></p>
+                <p id="modal-location" class="text-sm text-gray-600 mb-2"></p>
+                <p id="modal-description" class="text-base mb-4"></p>
+                <!-- Container für OpenStreetMap mit Leaflet -->
+                <div id="modal-map"></div>
+                <!-- Google Maps-Link -->
+                <p id="modal-google-maps-link" class="text-sm mt-4"></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Array mit Event-Daten (Tag, Startzeit, Endzeit, Titel, Ort, Beschreibung, Koordinaten)
+        const events = [
+            { 
+                day: 'Freitag', 
+                start: 18, 
+                end: 24, 
+                title: 'Ankunft', 
+                location: 'Spessartruh Steiger\nSteiger 16, 63856 Bessenbach', 
+                description: 'Gemeinsames Abendessen', 
+                coordinates: { lat: 49.9966259961152, lng: 9.264899796384404 } 
+            },
+            { 
+                day: 'Samstag', 
+                start: 8.5, 
+                end: 10.5, 
+                title: 'Brunch', 
+                location: 'Wanderheim Waldaschaff\nBrückenstraße 11, 63857 Waldaschaff', 
+                description: 'Gemütliches Brunch', 
+                coordinates: { lat: 49.9681566902907, lng: 9.30105228473371 } 
+            },
+            { 
+                day: 'Samstag', 
+                start: 12, 
+                end: 13.5, 
+                title: 'Schlossbesichtigung\n(ohne Führung)', 
+                location: 'Schloss Johannisburg\nSchloßpl. 4, 63739 Aschaffenburg', 
+                description: 'Schlossbesichtigung eigenständig ohne Führung. Treffpunkt vor dem Schlosseingang\nAm besten im Parkhaus Luitpoldstraße oder Tiefgarage Stadthalle', 
+                coordinates: { lat: 49.97666211811975, lng: 9.141416440173645 } , 
+            },
+            { 
+                day: 'Samstag', 
+                start: 14, 
+                end: 15.5, 
+                title: 'Führung Pompenjanum am Schloss', 
+                location: 'Pompejanum, 63739 Aschaffenburg', 
+                description: 'Führung durch das Pompenjanum am Schloss', 
+                coordinates: { lat: 49.978211851802996, lng: 9.136092000074925 } 
+            },
+            { 
+                day: 'Samstag', 
+                start: 15.5, 
+                end: 17, 
+                title: 'Freie Erkundung', 
+                location: 'Aschaffenburg Altstadt, Marktplatz', 
+                description: 'Möglichkeiten: Aschaffenburg zu Fuß erkunden, in einer der örtlichen Restaurants setzen und was trinken oder am Martkplatz schlemmen und Weinchen trinken', 
+                coordinates: { lat: 49.97633224526601, lng: 9.14353702928497 } , 
+            },
+            { 
+                day: 'Samstag', 
+                start: 18, 
+                end: 24, 
+                title: 'Abendessen', 
+                location: 'Wanderheim Waldaschaff\nBrückenstraße 11, 63857 Waldaschaff',  
+                description: 'Gemütliches Abendessen', 
+                coordinates: { lat: 49.9681566902907, lng: 9.30105228473371 } 
+            },
+            { 
+                day: 'Sonntag', 
+                start: 8.5, 
+                end: 12, 
+                title: 'Brunch & Ausklang', 
+                location: 'Wanderheim Waldaschaff\nBrückenstraße 11, 63857 Waldaschaff', 
+                description: 'Gemütliches Brunch', 
+                coordinates: { lat: 49.9681566902907, lng: 9.30105228473371 } 
+            },
+        ];
+        // Array mit den Tagen für die Kalenderstruktur
+        const days = ['Freitag', 'Samstag', 'Sonntag'];
+
+        // Globale Variable für die Leaflet-Karte, um sie bei Bedarf zu entfernen
+        let mapInstance = null;
+
+        // Hartkodiertes Passwort (Hinweis: Nicht sicher für Produktionsumgebungen!)
+        const correctPassword = '123';
+
+        // Hilfsfunktion zur Formatierung der Zeit (z.B. 8.5 -> 08:30)
+        function formatTime(time) {
+            const hours = Math.floor(time);
+            const minutes = time % 1 > 0 ? '30' : '00';
+            return `${hours.toString().padStart(2, '0')}:${minutes}`;
+        }
+
+        // Prüft das eingegebene Passwort
+        function checkPassword() {
+            const passwordInput = document.getElementById('password-input').value;
+            const passwordError = document.getElementById('password-error');
+            const passwordPrompt = document.getElementById('password-prompt');
+            const calendarContent = document.getElementById('calendar-content');
+
+            if (passwordInput === correctPassword) {
+                passwordPrompt.style.display = 'none'; // Versteckt das Passwort-Prompt
+                calendarContent.classList.remove('hidden'); // Zeigt den Kalenderinhalt
+                renderCalendar(); // Rendert den Kalender
+                // Setzt initiale Sichtbarkeit basierend auf Bildschirmgröße
+                if (window.innerWidth <= 768) {
+                    document.querySelector('.desktop-calendar').classList.add('hidden');
+                    document.querySelector('.mobile-calendar').classList.remove('hidden');
+                }
+            } else {
+                passwordError.style.display = 'block'; // Zeigt Fehlermeldung
+                document.getElementById('password-input').value = ''; // Leert das Eingabefeld
+            }
+        }
+
+        // Initialisiert die Leaflet-Karte im Modal
+        function initMap(event) {
+            const mapContainer = document.getElementById('modal-map');
+
+            // Entfernt bestehende Karte, falls vorhanden, um "Map container is already initialized" zu vermeiden
+            if (mapInstance) {
+                mapInstance.remove();
+                mapInstance = null;
+            }
+
+            // Erstellt eine neue Leaflet-Karte, zentriert auf die Event-Koordinaten
+            mapInstance = L.map(mapContainer).setView([event.coordinates.lat, event.coordinates.lng], 15);
+
+            // Fügt OpenStreetMap-Tiles hinzu
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                maxZoom: 18,
+            }).addTo(mapInstance);
+
+            // Fügt einen Marker für die Location hinzu
+            L.marker([event.coordinates.lat, event.coordinates.lng])
+                .addTo(mapInstance)
+                .bindPopup(event.location)
+                .openPopup();
+
+            // Stellt sicher, dass die Karte korrekt gerendert wird, nachdem das Modal sichtbar ist
+            setTimeout(() => {
+                mapInstance.invalidateSize();
+            }, 100); // Kleines Delay, um sicherzustellen, dass das Modal vollständig gerendert ist
+        }
+
+        // Rendert die Desktop-Tabellenansicht des Kalenders
+        function renderDesktopCalendar() {
+            const tableBody = document.getElementById('calendar-body-desktop');
+            tableBody.innerHTML = ''; // Leert den Tabellenkörper vor Neu-Rendering
+
+            // Erstellt eine Zeile für jede Stunde (0-23)
+            for (let hour = 7; hour < 24; hour++) {
+                const row = document.createElement('tr');
+                row.className = 'border-b border-gray-200'; // Styling für Zeilen
+                row.id = `row-${hour}`; // Eindeutige ID für Zeilen
+
+                // Zeitspalte für die Stunde
+                const timeCell = document.createElement('td');
+                timeCell.className = 'time-slot p-3 text-center font-medium text-gray-600';
+                timeCell.textContent = `${hour.toString().padStart(2, '0')}:00`;
+                row.appendChild(timeCell);
+
+                // Erstellt Zellen für jeden Tag
+                days.forEach(day => {
+                    const dayCell = document.createElement('td');
+                    dayCell.id = `${day.toLowerCase()}-${hour}`; // Eindeutige ID für Zellen
+                    dayCell.className = 'border border-gray-200';
+                    row.appendChild(dayCell);
+                });
+                tableBody.appendChild(row);
+            }
+
+            // Fügt Events in die entsprechenden Zellen ein und macht sie klickbar
+            events.forEach((event, index) => {
+                const startHour = Math.floor(event.start);
+                const durationInHours = event.end - event.start;
+                if (durationInHours <= 0) return; // Überspringt ungültige Events
+
+                const eventDiv = document.createElement('div');
+                eventDiv.className = 'event bg-green-100 border-l-4 border-green-700 p-2 rounded-r cursor-pointer';
+                // Barrierefreiheit: ARIA-Label für Screenreader
+                eventDiv.setAttribute('aria-label', `${event.title} von ${formatTime(event.start)} bis ${formatTime(event.end)}`);
+                eventDiv.innerHTML = `
+                    <div class="event-title font-semibold text-green-800">${event.title}</div>
+                    <div class="event-location text-sm text-green-600">${event.location}</div>
+                `;
+                // Fügt Klick-Event hinzu, um Modal zu öffnen
+                eventDiv.addEventListener('click', () => openModal(event));
+
+                // Positioniert das Event in der richtigen Zelle
+                const startCell = document.getElementById(`${event.day.toLowerCase()}-${startHour}`);
+                if (startCell) {
+                    startCell.appendChild(eventDiv);
+                    const topOffset = (event.start - startHour) * 56; // Berechnet vertikale Position
+                    const eventHeight = durationInHours * 56 - 2; // Berechnet Event-Höhe
+                    eventDiv.style.top = `${topOffset}px`;
+                    eventDiv.style.height = `${eventHeight}px`;
+                }
+            });
+        }
+
+        // Rendert die mobile Kartenansicht des Kalenders
+        function renderMobileCalendar() {
+            const mobileContainer = document.getElementById('calendar-body-mobile');
+            mobileContainer.innerHTML = ''; // Leert den Container vor Neu-Rendering
+
+            // Erstellt eine Karte für jeden Tag mit Events
+            days.forEach(day => {
+                const dayEvents = events.filter(e => e.day === day).sort((a, b) => a.start - b.start);
+                if (!dayEvents.length) return; // Überspringt Tage ohne Events
+
+                const dayCard = document.createElement('div');
+                dayCard.className = 'day-card bg-gray-50 rounded-lg p-4 mb-4 shadow-sm';
+                dayCard.innerHTML = `<h2 class="text-xl font-semibold text-green-800 mb-3">${day}</h2>`;
+
+                const eventList = document.createElement('ul');
+                eventList.className = 'event-list space-y-3'; // Abstand zwischen Events
+
+                // Fügt jedes Event als Listenelement hinzu und macht es klickbar
+                dayEvents.forEach(event => {
+                    const eventItem = document.createElement('li');
+                    eventItem.className = 'event-item bg-green-100 border-l-4 border-green-700 p-3 rounded-r cursor-pointer';
+                    // Barrierefreiheit: ARIA-Label für Screenreader
+                    eventItem.setAttribute('aria-label', `${event.title} von ${formatTime(event.start)} bis ${formatTime(event.end)}`);
+                    eventItem.innerHTML = `
+                        <div class="event-title font-semibold text-green-800">${event.title}</div>
+                        <div class="event-time text-sm text-green-600">${formatTime(event.start)} - ${formatTime(event.end)}</div>
+                        <div class="event-location text-sm text-green-600">${event.location}</div>
+                    `;
+                    // Fügt Klick-Event hinzu, um Modal zu öffnen
+                    eventItem.addEventListener('click', () => openModal(event));
+                    eventList.appendChild(eventItem);
+                });
+
+                dayCard.appendChild(eventList);
+                mobileContainer.appendChild(dayCard);
+            });
+        }
+
+        // Funktion zum Öffnen des Modals mit Event-Details, Leaflet-Karte und Google Maps-Link
+        function openModal(event) {
+            const modal = document.getElementById('event-modal');
+            const title = document.getElementById('modal-title');
+            const time = document.getElementById('modal-time');
+            const location = document.getElementById('modal-location');
+            const description = document.getElementById('modal-description');
+            const googleMapsLink = document.getElementById('modal-google-maps-link');
+
+            title.textContent = event.title;
+            time.textContent = `${formatTime(event.start)} - ${formatTime(event.end)}`;
+            location.textContent = `Ort: ${event.location}`;
+            description.textContent = event.description || 'Keine zusätzlichen Details verfügbar.';
+            // Generiert den Google Maps-Link basierend auf den Koordinaten
+            googleMapsLink.innerHTML = `
+                <a href="https://www.google.com/maps?q=${event.coordinates.lat},${event.coordinates.lng}" 
+                   target="_blank" 
+                   aria-label="Ort ${event.location} in Google Maps öffnen">In Google Maps öffnen</a>
+            `;
+
+            // Initialisiert die Leaflet-Karte mit den Event-Koordinaten
+            initMap(event);
+
+            modal.style.display = 'flex'; // Macht das Modal sichtbar
+        }
+
+        // Hauptfunktion zum Rendern beider Ansichten
+        function renderCalendar() {
+            renderDesktopCalendar();
+            renderMobileCalendar();
+        }
+
+        // Event-Listener für DOM-Ladevorgang
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialisiert das Passwort-Prompt
+            const passwordSubmit = document.getElementById('password-submit');
+            passwordSubmit.addEventListener('click', checkPassword);
+
+            // Erlaubt Passwortbestätigung mit Enter-Taste
+            document.getElementById('password-input').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    checkPassword();
+                }
+            });
+
+            // Modal-Schließen-Logik
+            const modal = document.getElementById('event-modal');
+            const closeBtn = document.querySelector('.close');
+
+            closeBtn.addEventListener('click', () => {
+                modal.style.display = 'none';
+                // Entfernt die Karte beim Schließen des Modals, um Speicher freizugeben
+                if (mapInstance) {
+                    mapInstance.remove();
+                    mapInstance = null;
+                }
+            });
+
+            // Schließt Modal bei Klick außerhalb des Inhalts
+            window.addEventListener('click', (e) => {
+                if (e.target === modal) {
+                    modal.style.display = 'none';
+                    // Entfernt die Karte beim Schließen des Modals
+                    if (mapInstance) {
+                        mapInstance.remove();
+                        mapInstance = null;
+                    }
+                }
+            });
+
+            // Event-Listener für Größenänderung des Fensters
+            window.addEventListener('resize', () => {
+                // Schaltet zwischen Desktop- und Mobile-Ansicht basierend auf Bildschirmbreite
+                if (window.innerWidth > 768 && !document.getElementById('calendar-content').classList.contains('hidden')) {
+                    document.querySelector('.desktop-calendar').classList.remove('hidden');
+                    document.querySelector('.mobile-calendar').classList.add('hidden');
+                    renderDesktopCalendar();
+                } else if (!document.getElementById('calendar-content').classList.contains('hidden')) {
+                    document.querySelector('.desktop-calendar').classList.add('hidden');
+                    document.querySelector('.mobile-calendar').classList.remove('hidden');
+                    renderMobileCalendar();
+                }
+            });
+        });
+    </script>
+</body>
+</html>
